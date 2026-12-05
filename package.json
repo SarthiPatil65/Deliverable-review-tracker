@@ -10,7 +10,10 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "seed": "node seed.js",
-    "test": "node --test"
+    "test": "node --test",
+    "chain:compile": "hardhat compile",
+    "chain:node": "hardhat node",
+    "chain:deploy": "hardhat run scripts/deploy.js --network localhost"
   },
   "keywords": [
     "deliverable",
@@ -22,6 +25,11 @@
   "license": "ISC",
   "dependencies": {
     "better-sqlite3": "^13.2.0",
+    "ethers": "^6.17.0",
     "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-ethers": "^3.0.8",
+    "hardhat": "^2.22.19"
   }
 }

@@ -26,9 +26,16 @@ function createDatabase(dbPath = DEFAULT_DB_PATH) {
         CHECK (status IN ('Pending', 'Approved', 'Changes Requested')),
       feedback TEXT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      reviewed_at TEXT NULL
+      reviewed_at TEXT NULL,
+      tx_hash TEXT NULL
     );
   `);
+
+  // Non-destructive migration for existing data.sqlite files created before Web3 extension
+  const columns = db.prepare('PRAGMA table_info(submissions)').all();
+  if (!columns.some((col) => col.name === 'tx_hash')) {
+    db.exec('ALTER TABLE submissions ADD COLUMN tx_hash TEXT NULL');
+  }
 
   const insertSubmissionStmt = db.prepare(`
     INSERT INTO submissions (title, repo_url, summary, status, feedback)
@@ -41,13 +48,13 @@ function createDatabase(dbPath = DEFAULT_DB_PATH) {
   `);
 
   const selectAllSubmissionsStmt = db.prepare(`
-    SELECT id, title, repo_url, summary, status, feedback, created_at, reviewed_at
+    SELECT id, title, repo_url, summary, status, feedback, created_at, reviewed_at, tx_hash
     FROM submissions
     ORDER BY created_at DESC, id DESC
   `);
 
   const selectSubmissionByIdStmt = db.prepare(`
-    SELECT id, title, repo_url, summary, status, feedback, created_at, reviewed_at
+    SELECT id, title, repo_url, summary, status, feedback, created_at, reviewed_at, tx_hash
     FROM submissions
     WHERE id = ?
   `);
@@ -56,7 +63,14 @@ function createDatabase(dbPath = DEFAULT_DB_PATH) {
     UPDATE submissions
     SET status = @status,
         feedback = @feedback,
-        reviewed_at = CURRENT_TIMESTAMP
+        reviewed_at = CURRENT_TIMESTAMP,
+        tx_hash = @tx_hash
+    WHERE id = @id
+  `);
+
+  const updateSubmissionTxHashStmt = db.prepare(`
+    UPDATE submissions
+    SET tx_hash = @tx_hash
     WHERE id = @id
   `);
 
@@ -104,14 +118,31 @@ function createDatabase(dbPath = DEFAULT_DB_PATH) {
     },
 
     /**
-     * Update review status, feedback, and reviewed_at timestamp for an existing submission.
+     * Update review status, feedback, reviewed_at, and optional tx_hash for an existing submission.
      * Returns the updated record, or null if no record matched the ID.
      */
-    reviewSubmission(id, { status, feedback }) {
+    reviewSubmission(id, { status, feedback, tx_hash = null }) {
       const result = updateSubmissionReviewStmt.run({
         id,
         status,
         feedback,
+        tx_hash,
+      });
+
+      if (result.changes === 0) {
+        return null;
+      }
+
+      return selectSubmissionByIdStmt.get(id);
+    },
+
+    /**
+     * Store or clear the blockchain transaction hash for a reviewed submission.
+     */
+    setSubmissionTxHash(id, txHash) {
+      const result = updateSubmissionTxHashStmt.run({
+        id,
+        tx_hash: txHash ?? null,
       });
 
       if (result.changes === 0) {

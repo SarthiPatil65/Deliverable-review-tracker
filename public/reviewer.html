@@ -131,6 +131,7 @@
           createStatusBadge,
           createRepoLink,
           createFeedbackBox,
+          createTxHashBox,
           fetchSubmissions,
           reviewSubmission,
         } = window.TrackerCommon;
@@ -251,6 +252,11 @@
           // Existing reviewer feedback (if available)
           if (item.feedback) {
             card.appendChild(createFeedbackBox(item));
+          }
+
+          // Optional Web3 transaction hash for approved deliverables
+          if (item.status === 'Approved' && item.tx_hash) {
+            card.appendChild(createTxHashBox(item.tx_hash));
           }
 
           // Review action form section

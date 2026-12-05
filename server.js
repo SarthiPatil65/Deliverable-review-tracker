@@ -1,6 +1,7 @@
 const path = require('path');
 const express = require('express');
 const { createDatabase } = require('./db');
+const { createBlockchainRecorder } = require('./blockchain');
 const {
   validateSubmission,
   validateReview,
@@ -9,13 +10,16 @@ const {
 
 /**
  * Create a configured Express application bound to the provided database instance.
- * Accepting `database` as a parameter keeps automated tests completely isolated
- * from the persistent data.sqlite file.
+ * Accepting `database` and optional `blockchain` recorder keeps automated tests
+ * completely isolated from data.sqlite and any external RPC node.
  *
  * @param {ReturnType<typeof createDatabase>} database
+ * @param {{ blockchain?: { recordApproval: (submission: object) => Promise<string | null> } | null }} [options]
  */
-function createApp(database) {
+function createApp(database, options = {}) {
   const app = express();
+  const blockchain =
+    options.blockchain !== undefined ? options.blockchain : createBlockchainRecorder();
 
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
@@ -61,8 +65,10 @@ function createApp(database) {
   /**
    * PATCH /api/submissions/:id/review
    * Record a reviewer decision (Approved or Changes Requested) and feedback.
+   * For Approved submissions, optionally record a SHA-256 hash on the local blockchain.
+   * If the blockchain is unavailable, approval still succeeds with tx_hash = NULL.
    */
-  app.patch('/api/submissions/:id/review', (req, res, next) => {
+  app.patch('/api/submissions/:id/review', async (req, res, next) => {
     try {
       const idResult = validateSubmissionId(req.params.id);
       if (!idResult.valid) {
@@ -79,7 +85,28 @@ function createApp(database) {
         return res.status(404).json({ error: 'Submission not found.' });
       }
 
-      const updated = database.reviewSubmission(idResult.value, reviewResult.value);
+      let updated = database.reviewSubmission(idResult.value, {
+        ...reviewResult.value,
+        tx_hash: null,
+      });
+
+      if (updated.status === 'Approved' && blockchain && typeof blockchain.recordApproval === 'function') {
+        let txHash = null;
+        try {
+          txHash = await blockchain.recordApproval(updated);
+        } catch (chainErr) {
+          console.warn(
+            '[Web3] Unexpected recorder error; continuing with tx_hash = NULL:',
+            chainErr && chainErr.message ? chainErr.message : chainErr
+          );
+          txHash = null;
+        }
+
+        if (typeof txHash === 'string' && txHash.trim().length > 0) {
+          updated = database.setSubmissionTxHash(updated.id, txHash.trim());
+        }
+      }
+
       return res.status(200).json(updated);
     } catch (err) {
       return next(err);

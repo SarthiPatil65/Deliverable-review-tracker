@@ -766,6 +766,33 @@ textarea:focus {
   overflow-wrap: anywhere;
 }
 
+/* On-Chain Verification Transaction Hash Box */
+.tx-hash-box {
+  margin-top: 0.85rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.tx-hash-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #1e40af;
+}
+
+.tx-hash-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.79rem;
+  color: #1e3a8a;
+  word-break: break-all;
+}
+
 /* Reviewer Action Panel Inside Card */
 .review-controls {
   margin-top: 1.15rem;

@@ -2,5 +2,8 @@ node_modules/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+cache/
+artifacts/
+web3-deployment.json
 .env
 .DS_Store

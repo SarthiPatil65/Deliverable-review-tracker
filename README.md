@@ -28,7 +28,8 @@ Remote software teams often track project deliverables across scattered chat thr
 - **Reviewer Workflow & Filtering**: Live status summary cards, instant client-side filtering across all four states, one-click approval (optional feedback), and mandatory non-whitespace feedback when requesting changes.
 - **Persistent SQLite Storage**: Automatic schema initialization with `CHECK` constraints and 100% parameterized prepared statements via `better-sqlite3`.
 - **Security Hardening**: DOM creation with `textContent` (no unsafe `innerHTML`), `target="_blank" rel="noopener noreferrer"` on external links, malformed JSON `400` handling, protective HTTP headers, and sanitized `500` error responses without stack trace leakage.
-- **Automated Integration Tests**: 21 automated API tests powered by Node's built-in `node:test` runner and isolated in-memory SQLite databases (`:memory:`).
+- **Automated Integration Tests**: 24 automated API & Web3 fallback tests powered by Node's built-in `node:test` runner and isolated in-memory SQLite databases (`:memory:`).
+- **Optional Web3 Audit Trail**: Generates a SHA-256 `bytes32` hash of approved deliverables, records it on a local Hardhat blockchain via `DeliverableRegistry.record(bytes32)`, stores the transaction ID in `tx_hash`, and degrades gracefully (`tx_hash = NULL`) when the blockchain node is offline.
 
 ---
 
@@ -40,7 +41,8 @@ Remote software teams often track project deliverables across scattered chat thr
 | Web Framework | Express.js |
 | Database | SQLite (`better-sqlite3`) |
 | Frontend | HTML5, CSS3, Vanilla JavaScript (ES6+), Fetch API |
-| Automated Testing | `node:test`, `node:assert/strict`, In-Memory SQLite |
+| Testing | `node:test`, `node:assert/strict`, In-Memory SQLite |
+| Optional Web3 | Solidity (`0.8.24`), Hardhat (local blockchain), Ethers.js v6 |
 | Version Control | Git & GitHub |
 
 ---
@@ -65,6 +67,9 @@ Remote software teams often track project deliverables across scattered chat thr
 - `db.js` — Initializes SQLite (`data.sqlite` or `:memory:`), enforces the `submissions` schema and `CHECK` constraint, and provides parameterized prepared-statement helpers.
 - `validate.js` — Server-side validation for submission fields, strict HTTPS GitHub repository URLs, numeric route IDs, and review payloads.
 - `seed.js` — Idempotent script that inserts three realistic demo submissions (`Approved`, `Changes Requested`, `Pending`) only when the table is empty.
+- `blockchain.js` — Computes deterministic SHA-256 `bytes32` digests of approved submissions and records them via Ethers.js with graceful `null` fallback if the blockchain is unreachable.
+- `contracts/DeliverableRegistry.sol` — Solidity smart contract exposing `record(bytes32 hash)` and emitting `DeliverableRecorded`.
+- `scripts/deploy.js` & `hardhat.config.js` — Local Hardhat deployment script saving contract metadata to `web3-deployment.json` (gitignored).
 - `public/index.html` — Developer Dashboard interface and client script.
 - `public/reviewer.html` — Reviewer Dashboard interface, summary counters, client-side filtering, and review actions.
 - `public/common.js` — Shared Fetch API wrappers, safe DOM helpers (`textContent`), date formatter, and client-side validation helpers.
@@ -81,8 +86,14 @@ deliverable-review-tracker/
 ├── db.js
 ├── validate.js
 ├── seed.js
+├── blockchain.js
+├── hardhat.config.js
 ├── package.json
 ├── .gitignore
+├── contracts/
+│   └── DeliverableRegistry.sol
+├── scripts/
+│   └── deploy.js
 ├── public/
 │   ├── index.html
 │   ├── reviewer.html
@@ -110,6 +121,7 @@ Table: `submissions` (stored in `data.sqlite`)
 | `feedback` | `TEXT NULL` | Optional for Approved; mandatory for Changes Requested |
 | `created_at` | `TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP` | UTC creation timestamp |
 | `reviewed_at` | `TEXT NULL` | UTC timestamp of latest review |
+| `tx_hash` | `TEXT NULL` | Optional local Ethereum transaction ID for approved submissions (`NULL` if chain unavailable) |
 
 ---
 
@@ -228,11 +240,37 @@ Running `npm run seed` again will detect existing rows and skip insertion to pre
 
 ## Running Automated Tests
 
-Execute the full `node:test` API test suite (runs against isolated `:memory:` SQLite and never modifies `data.sqlite`):
+Execute the full `node:test` API & Web3 fallback test suite (runs against isolated `:memory:` SQLite and never modifies `data.sqlite`):
 
 ```bash
 npm test
 ```
+
+---
+
+## Optional Web3 Extension (Local Hardhat Blockchain)
+
+When a submission is approved, the backend hashes the approved deliverable details with SHA-256 (`bytes32`) and calls `DeliverableRegistry.record(bytes32 hash)` on a local Hardhat node. The resulting transaction hash is stored in `submissions.tx_hash` and displayed on Approved cards in both dashboards.
+
+If the Hardhat node is not running or not deployed, approvals still succeed (`HTTP 200`) and store `tx_hash` as `NULL`.
+
+### Running with Local Hardhat
+
+1. Start the local Hardhat blockchain in Terminal 1:
+   ```bash
+   npm run chain:node
+   ```
+2. Compile and deploy `DeliverableRegistry.sol` in Terminal 2 (writes local address to gitignored `web3-deployment.json`):
+   ```bash
+   npm run chain:compile
+   npm run chain:deploy
+   ```
+3. Start the web application:
+   ```bash
+   npm start
+   ```
+4. Approve any submission in the **Reviewer Dashboard** (`http://localhost:3000/reviewer.html`) — the **On-Chain Verification (Tx Hash)** card box appears immediately on both dashboards.
+5. Stop the Hardhat node and approve another submission to confirm approvals still succeed cleanly with `tx_hash: null`.
 
 ---
 
@@ -264,3 +302,6 @@ For actual execution outputs, see [TEST_LOG.md](./TEST_LOG.md).
 
 ### Mobile Responsive View (390px)
 ![Mobile Responsive View](./docs/screenshots/mobile-view.png)
+
+### On-Chain Approval Transaction Hash (Web3 Extension)
+![On-Chain Approval Verification](./docs/screenshots/web3-onchain-approval.png)

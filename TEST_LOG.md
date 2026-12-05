@@ -1,7 +1,7 @@
 # Test Execution Log — Deliverable Review Tracker
 
 **Environment:** Windows 11, Node.js `v24.13.1`, npm `11.8.0`, SQLite via `better-sqlite3`  
-**Automated Test Suite (`npm test`):** 21 tests run, **21 passed**, 0 failed (in-memory SQLite `:memory:`)
+**Automated Test Suite (`npm test`):** 24 tests run, **24 passed**, 0 failed (in-memory SQLite `:memory:`)
 
 ---
 
@@ -17,6 +17,8 @@
 | 6 | Unknown submission returns `404` (`PATCH /api/submissions/9999/review`) | HTTP `404` JSON error response | HTTP `404` `{ "error": "Submission not found." }` | **PASS** |
 | 7 | Malformed JSON returns `400` (`POST /api/submissions` with `{invalid-json`) | HTTP `400` JSON error without stack trace | HTTP `400` `{ "error": "Malformed JSON request body." }` (no `stack` field) | **PASS** |
 | 8 | Database persistence after server restart (PID `20920` stopped, PID `17428` started) | All submitted records, statuses, and feedback retained in `data.sqlite` | HTTP `200` on `GET /api/submissions` returned all 4 records newest-first with preserved statuses, feedback, and timestamps | **PASS** |
+| 9 | Web3 on-chain approval recording on live Hardhat node (`DeliverableRegistry` at `0x5FbDB2315678afecb367f032d93F642f64180aa3`) | HTTP `200`, valid `0x...` `tx_hash` saved, `DeliverableRecorded` event emitted with SHA-256 digest, displayed in UI | HTTP `200`, `tx_hash: "0x118483974c22d471a639cee96f5b6e39f69a58c15067339946b4cfaa51f3216f"`, SHA-256 `0x5ceefbc5196d22731bf9cc15d338a0e641c2a84ecf185b0076ee87fbed1f2a84` verified in receipt logs & `recordedAt`, rendered in `.tx-hash-value` | **PASS** |
+| 10 | Web3 graceful fallback with Hardhat node stopped (`ECONNREFUSED 127.0.0.1:8545`) | HTTP `200`, status `Approved`, `tx_hash: null` | HTTP `200`, record `#4` saved with `status: "Approved"` and `tx_hash: null` | **PASS** |
 
 ---
 

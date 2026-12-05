@@ -202,6 +202,26 @@
   }
 
   /**
+   * Build a read-only on-chain transaction hash box for Approved cards.
+   */
+  function createTxHashBox(txHash) {
+    const box = createEl('div', { className: 'tx-hash-box' });
+    box.appendChild(
+      createEl('span', {
+        className: 'tx-hash-label',
+        text: 'On-Chain Verification (Tx Hash)',
+      })
+    );
+    box.appendChild(
+      createEl('code', {
+        className: 'tx-hash-value',
+        text: txHash,
+      })
+    );
+    return box;
+  }
+
+  /**
    * Helper to parse JSON safely even if an error response is non-JSON.
    */
   async function parseJsonSafe(response) {
@@ -257,6 +277,7 @@
     createStatusBadge,
     createRepoLink,
     createFeedbackBox,
+    createTxHashBox,
     fetchSubmissions,
     createSubmission,
     reviewSubmission,

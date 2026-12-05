@@ -150,6 +150,7 @@
           createStatusBadge,
           createRepoLink,
           createFeedbackBox,
+          createTxHashBox,
           fetchSubmissions,
           createSubmission,
         } = window.TrackerCommon;
@@ -266,6 +267,10 @@
 
           if (item.feedback) {
             card.appendChild(createFeedbackBox(item));
+          }
+
+          if (item.status === 'Approved' && item.tx_hash) {
+            card.appendChild(createTxHashBox(item.tx_hash));
           }
 
           return card;

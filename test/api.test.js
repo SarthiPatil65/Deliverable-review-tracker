@@ -3,10 +3,11 @@ const assert = require('node:assert/strict');
 const { createDatabase } = require('../db');
 const { createApp } = require('../server');
 const { seedDatabase } = require('../seed');
+const { hashApprovedSubmission, createBlockchainRecorder } = require('../blockchain');
 
-async function startTestServer() {
+async function startTestServer(options = { blockchain: null }) {
   const db = createDatabase(':memory:');
-  const app = createApp(db);
+  const app = createApp(db, options);
   const server = app.listen(0, '127.0.0.1');
 
   await new Promise((resolve, reject) => {
@@ -479,6 +480,113 @@ describe('Deliverable Review Tracker REST API', () => {
         assert.equal(res.body.stack, undefined);
       } finally {
         await new Promise((resolve) => errorServer.close(resolve));
+      }
+    });
+  });
+
+  describe('Optional Web3 Extension — On-Chain Approval Recording', () => {
+    test('22. generates a deterministic bytes32 SHA-256 hash for an approved submission', () => {
+      const sample = {
+        id: 1,
+        title: 'AI Research Assistant',
+        repo_url: 'https://github.com/octocat/ai-research-assistant',
+        summary: 'An AI-powered research paper assistant built for remote engineering teams.',
+        status: 'Approved',
+        feedback: 'Great work.',
+        reviewed_at: '2026-12-05 12:00:00',
+      };
+
+      const hashA = hashApprovedSubmission(sample);
+      const hashB = hashApprovedSubmission({ ...sample });
+      const hashChanged = hashApprovedSubmission({ ...sample, title: 'Different Title' });
+
+      assert.match(hashA, /^0x[0-9a-f]{64}$/);
+      assert.equal(hashA, hashB);
+      assert.notEqual(hashA, hashChanged);
+    });
+
+    test('23. stores tx_hash on Approved submissions and clears tx_hash on Changes Requested', async () => {
+      const fakeTxHash = '0x' + 'ab'.repeat(32);
+      const recordedSubmissions = [];
+      const web3Ctx = await startTestServer({
+        blockchain: {
+          async recordApproval(submission) {
+            recordedSubmissions.push(submission);
+            return fakeTxHash;
+          },
+        },
+      });
+
+      try {
+        const created = await requestJson(web3Ctx.baseUrl, '/api/submissions', {
+          method: 'POST',
+          body: JSON.stringify(VALID_PAYLOAD),
+        });
+        assert.equal(created.status, 201);
+        assert.equal(created.body.tx_hash, null);
+
+        const approved = await requestJson(
+          web3Ctx.baseUrl,
+          `/api/submissions/${created.body.id}/review`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'Approved', feedback: 'Ready for release.' }),
+          }
+        );
+        assert.equal(approved.status, 200);
+        assert.equal(approved.body.status, 'Approved');
+        assert.equal(approved.body.tx_hash, fakeTxHash);
+        assert.equal(recordedSubmissions.length, 1);
+
+        const listRes = await requestJson(web3Ctx.baseUrl, '/api/submissions');
+        assert.equal(listRes.body[0].tx_hash, fakeTxHash);
+
+        // Requesting changes should NOT call blockchain recorder and should clear tx_hash to null
+        const changes = await requestJson(
+          web3Ctx.baseUrl,
+          `/api/submissions/${created.body.id}/review`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'Changes Requested', feedback: 'Needs minor polish.' }),
+          }
+        );
+        assert.equal(changes.status, 200);
+        assert.equal(changes.body.tx_hash, null);
+        assert.equal(recordedSubmissions.length, 1);
+      } finally {
+        await web3Ctx.close();
+      }
+    });
+
+    test('24. succeeds with tx_hash = NULL when blockchain recording fails or node is unavailable', async () => {
+      const offlineRecorder = createBlockchainRecorder({
+        rpcUrl: 'http://127.0.0.1:1',
+        contractAddress: '0x0000000000000000000000000000000000000001',
+        timeoutMs: 500,
+      });
+
+      const web3Ctx = await startTestServer({ blockchain: offlineRecorder });
+      try {
+        const created = await requestJson(web3Ctx.baseUrl, '/api/submissions', {
+          method: 'POST',
+          body: JSON.stringify(VALID_PAYLOAD),
+        });
+
+        const approved = await requestJson(
+          web3Ctx.baseUrl,
+          `/api/submissions/${created.body.id}/review`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'Approved', feedback: 'Approved while chain offline.' }),
+          }
+        );
+
+        assert.equal(approved.status, 200);
+        assert.equal(approved.body.status, 'Approved');
+        assert.equal(approved.body.feedback, 'Approved while chain offline.');
+        assert.equal(approved.body.tx_hash, null);
+      } finally {
+        await web3Ctx.close();
       }
     });
   });
