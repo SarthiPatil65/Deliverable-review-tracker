@@ -28,7 +28,7 @@ Remote software teams often track project deliverables across scattered chat thr
 - **Reviewer Workflow & Filtering**: Live status summary cards, instant client-side filtering across all four states, one-click approval (optional feedback), and mandatory non-whitespace feedback when requesting changes.
 - **Persistent SQLite Storage**: Automatic schema initialization with `CHECK` constraints and 100% parameterized prepared statements via `better-sqlite3`.
 - **Security Hardening**: DOM creation with `textContent` (no unsafe `innerHTML`), `target="_blank" rel="noopener noreferrer"` on external links, malformed JSON `400` handling, protective HTTP headers, and sanitized `500` error responses without stack trace leakage.
-- **Automated Integration Tests**: 19 automated API tests powered by Node's built-in `node:test` runner and isolated in-memory SQLite databases (`:memory:`).
+- **Automated Integration Tests**: 21 automated API tests powered by Node's built-in `node:test` runner and isolated in-memory SQLite databases (`:memory:`).
 
 ---
 
@@ -256,13 +256,11 @@ For actual execution outputs, see [TEST_LOG.md](./TEST_LOG.md).
 
 ## Screenshots
 
-> Add screenshots after running the application locally in your browser:
+### Developer Dashboard (Desktop)
+![Developer Dashboard](./docs/screenshots/developer-dashboard.png)
 
-### Developer Dashboard
-![Developer Dashboard Placeholder](./docs/screenshots/developer-dashboard.png)
+### Reviewer Dashboard (Desktop)
+![Reviewer Dashboard](./docs/screenshots/reviewer-dashboard.png)
 
-### Reviewer Dashboard
-![Reviewer Dashboard Placeholder](./docs/screenshots/reviewer-dashboard.png)
-
-### Mobile Responsive View
-![Mobile Responsive View Placeholder](./docs/screenshots/mobile-view.png)
+### Mobile Responsive View (390px)
+![Mobile Responsive View](./docs/screenshots/mobile-view.png)

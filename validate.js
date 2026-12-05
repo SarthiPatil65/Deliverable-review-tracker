@@ -21,12 +21,13 @@ function validateGitHubRepoUrl(rawUrl) {
   }
 
   // Reject bare '?' or '#' suffixes that URL parser treats as empty search/hash,
-  // as well as empty-credential '@' tricks or explicit default ':443' ports.
+  // as well as empty-credential '@' tricks or any explicit ':' port specifier (including ':443' or empty ':').
   if (
     trimmed.includes('?') ||
     trimmed.includes('#') ||
+    trimmed.includes('\\') ||
     /^https?:\/\/[^/]*@/i.test(trimmed) ||
-    /^https?:\/\/[^/]+:\d+/i.test(trimmed)
+    /^https?:\/\/[^/]+:/i.test(trimmed)
   ) {
     return { valid: false, error: errorMessage };
   }
@@ -55,6 +56,12 @@ function validateGitHubRepoUrl(rawUrl) {
   }
 
   if (parsed.search !== '' || parsed.hash !== '') {
+    return { valid: false, error: errorMessage };
+  }
+
+  // Reject dot-segment path traversal or other URL normalization discrepancies
+  const rawPath = trimmed.replace(/^https:\/\/github\.com/i, '');
+  if (rawPath !== parsed.pathname) {
     return { valid: false, error: errorMessage };
   }
 

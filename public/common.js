@@ -34,8 +34,9 @@
     if (
       trimmed.includes('?') ||
       trimmed.includes('#') ||
+      trimmed.includes('\\') ||
       /^https?:\/\/[^/]*@/i.test(trimmed) ||
-      /^https?:\/\/[^/]+:\d+/i.test(trimmed)
+      /^https?:\/\/[^/]+:/i.test(trimmed)
     ) {
       return false;
     }
@@ -56,6 +57,11 @@
       parsed.search !== '' ||
       parsed.hash !== ''
     ) {
+      return false;
+    }
+
+    const rawPath = trimmed.replace(/^https:\/\/github\.com/i, '');
+    if (rawPath !== parsed.pathname) {
       return false;
     }
 

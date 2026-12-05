@@ -140,7 +140,10 @@ describe('Deliverable Review Tracker REST API', () => {
         'https://github.com/octocat/hello-world?tab=readme',
         'https://github.com/octocat/hello-world#readme',
         'https://user:pass@github.com/octocat/hello-world',
-        'https://github.com:8443/octocat/hello-world',
+        'https://user@github.com/octocat/hello-world',
+        'https://github.com:8080/octocat/hello-world',
+        'https://github.com:/octocat/hello-world',
+        'https://github.com/octocat/hello-world/../other',
         'https://github.com/octocat/.git',
       ];
 
@@ -437,6 +440,46 @@ describe('Deliverable Review Tracker REST API', () => {
       assert.equal(saved.status, 'Changes Requested');
       assert.equal(saved.feedback, 'Add architecture diagram to README.');
       assert.ok(saved.reviewed_at);
+    });
+
+    test('20. rejects project title longer than 100 chars and summary longer than 500 chars', async () => {
+      const res = await requestJson(ctx.baseUrl, '/api/submissions', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: 'A'.repeat(101),
+          repo_url: VALID_PAYLOAD.repo_url,
+          summary: 'B'.repeat(501),
+        }),
+      });
+
+      assert.equal(res.status, 400);
+      assert.ok(res.body.errors.title);
+      assert.ok(res.body.errors.summary);
+    });
+
+    test('21. returns sanitized HTTP 500 on unexpected server errors without leaking stack traces', async () => {
+      const failingDb = {
+        getAllSubmissions() {
+          throw new Error('SECRET_INTERNAL_SQLITE_DIAGNOSTIC');
+        },
+      };
+      const errorApp = createApp(failingDb);
+      const errorServer = errorApp.listen(0, '127.0.0.1');
+      await new Promise((resolve, reject) => {
+        errorServer.once('listening', resolve);
+        errorServer.once('error', reject);
+      });
+
+      const { port } = errorServer.address();
+      try {
+        const res = await requestJson(`http://127.0.0.1:${port}`, '/api/submissions');
+        assert.equal(res.status, 500);
+        assert.equal(res.body.error, 'Internal server error.');
+        assert.equal(JSON.stringify(res.body).includes('SECRET_INTERNAL_SQLITE_DIAGNOSTIC'), false);
+        assert.equal(res.body.stack, undefined);
+      } finally {
+        await new Promise((resolve) => errorServer.close(resolve));
+      }
     });
   });
 });
