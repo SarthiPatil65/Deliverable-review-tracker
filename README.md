@@ -100,7 +100,8 @@ Deliverable-review-tracker/
 ├── docs/
 │   └── screenshots/
 ├── README.md
-└── TEST_LOG.md
+├── TEST_LOG.md
+└── PROJECT_AUDIT_REPORT.md
 ```
 
 ---
@@ -213,7 +214,7 @@ npm start
 7. Approve another project and test all four filter tabs (`All`, `Pending`, `Approved`, `Changes Requested`).
 8. Stop the server (`Ctrl + C`), run `npm start` again, refresh both dashboards, and verify that all submissions, statuses, and feedback are still saved.
 
-See [TEST_LOG.md](./TEST_LOG.md) for actual recorded test results.
+See [TEST_LOG.md](./TEST_LOG.md) for actual recorded test results and [PROJECT_AUDIT_REPORT.md](./PROJECT_AUDIT_REPORT.md) for the complete end-to-end QA audit report.
 
 ---
 

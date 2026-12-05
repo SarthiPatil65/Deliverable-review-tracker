@@ -1,7 +1,8 @@
 # Test Execution Log — Deliverable Review Tracker
 
-**Environment:** Windows 11, Node.js `v24.13.1`, npm `11.8.0`, SQLite via `better-sqlite3`  
-**Automated Test Suite (`npm test`):** 24 tests run, **24 passed**, 0 failed (in-memory SQLite `:memory:`)
+**Environment:** Windows 11, Node.js `v24.13.1`, npm `11.8.0`, Express `^5.3.0`, SQLite via `better-sqlite3` `^13.2.0`, Ethers.js `^6.17.0`, Hardhat `^2.22.19`  
+**Automated Test Suite (`npm test`):** 24 tests run, **24 passed**, 0 failed (isolated in-memory SQLite `:memory:`)  
+**Related Docs:** [README.md](./README.md) &middot; [PROJECT_AUDIT_REPORT.md](./PROJECT_AUDIT_REPORT.md)
 
 ---
 
@@ -81,4 +82,4 @@ Both static dashboard pages (`GET /` and `GET /reviewer.html`) also returned HTT
 
 - **What caused it:** During initial Express API smoke testing, the test harness called `const server = app.listen(0, '127.0.0.1');` and immediately attempted `const { port } = server.address();` synchronously before the underlying TCP socket finished binding.
 - **How it was identified:** Running the Phase 5 REST API smoke test threw `TypeError: Cannot destructure property 'port' of 'server.address(...)' as it is null.` on Windows with Node.js v24.13.1.
-- **How it was fixed:** Updated the server startup helper (`startTestServer()` in `test/api.test.js`) to explicitly `await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); })` before accessing `server.address().port`. After applying this fix, all 19 integration tests ran reliably without race conditions.
+- **How it was fixed:** Updated the server startup helper (`startTestServer()` in `test/api.test.js`) to explicitly `await new Promise((resolve, reject) => { server.once('listening', resolve); server.once('error', reject); })` before accessing `server.address().port`. After applying this fix, the automated integration test suite (now 24/24 tests) ran reliably without race conditions.
