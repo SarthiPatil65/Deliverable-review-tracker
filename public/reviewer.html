@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Reviewer Dashboard — Deliverable Review Tracker</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="/">
+          <span class="brand-icon" aria-hidden="true">DR</span>
+          <span class="brand-text">
+            <span class="brand-title">Deliverable Review Tracker</span>
+            <span class="brand-subtitle">Engineering Delivery Workspace</span>
+          </span>
+        </a>
+        <nav class="nav-links" aria-label="Dashboard navigation">
+          <a class="nav-link" href="/">Developer Dashboard</a>
+          <a class="nav-link active" href="/reviewer.html" aria-current="page">Reviewer Dashboard</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="page-container">
+      <div class="page-hero">
+        <div>
+          <h1 class="page-title">Reviewer Dashboard</h1>
+          <p class="page-description">
+            Evaluate incoming deliverables, filter by review status, approve ready work, or request actionable changes.
+          </p>
+        </div>
+        <button type="button" id="refresh-btn" class="btn btn-secondary btn-sm">
+          Refresh Submissions
+        </button>
+      </div>
+
+      <!-- Status Summary Cards -->
+      <section class="stats-grid" aria-label="Submission status summary">
+        <button type="button" class="stat-card active" data-filter="All">
+          <span class="stat-label">
+            <span class="stat-dot all" aria-hidden="true"></span>Total
+          </span>
+          <span id="stat-all" class="stat-value">0</span>
+        </button>
+        <button type="button" class="stat-card" data-filter="Pending">
+          <span class="stat-label">
+            <span class="stat-dot pending" aria-hidden="true"></span>Pending
+          </span>
+          <span id="stat-pending" class="stat-value">0</span>
+        </button>
+        <button type="button" class="stat-card" data-filter="Approved">
+          <span class="stat-label">
+            <span class="stat-dot approved" aria-hidden="true"></span>Approved
+          </span>
+          <span id="stat-approved" class="stat-value">0</span>
+        </button>
+        <button type="button" class="stat-card" data-filter="Changes Requested">
+          <span class="stat-label">
+            <span class="stat-dot changes" aria-hidden="true"></span>Changes Requested
+          </span>
+          <span id="stat-changes" class="stat-value">0</span>
+        </button>
+      </section>
+
+      <!-- Global Feedback Banner -->
+      <div id="reviewer-alert" class="alert hidden" role="status" aria-live="polite"></div>
+
+      <!-- Filter Bar -->
+      <div class="filter-bar">
+        <div class="filter-tabs" role="tablist" aria-label="Filter submissions by status">
+          <button
+            type="button"
+            class="filter-tab active"
+            role="tab"
+            aria-selected="true"
+            data-filter="All"
+          >
+            All <span class="tab-count" data-count-for="All">0</span>
+          </button>
+          <button
+            type="button"
+            class="filter-tab"
+            role="tab"
+            aria-selected="false"
+            data-filter="Pending"
+          >
+            Pending <span class="tab-count" data-count-for="Pending">0</span>
+          </button>
+          <button
+            type="button"
+            class="filter-tab"
+            role="tab"
+            aria-selected="false"
+            data-filter="Approved"
+          >
+            Approved <span class="tab-count" data-count-for="Approved">0</span>
+          </button>
+          <button
+            type="button"
+            class="filter-tab"
+            role="tab"
+            aria-selected="false"
+            data-filter="Changes Requested"
+          >
+            Changes Requested
+            <span class="tab-count" data-count-for="Changes Requested">0</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Submissions Feed -->
+      <section aria-label="Submissions list">
+        <div id="submissions-container" class="submissions-list" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      Deliverable Review Tracker &middot; Persistent SQLite Storage &middot; REST API Backend
+    </footer>
+
+    <script src="/common.js"></script>
+    <script>
+      (function () {
+        'use strict';
+
+        const {
+          createEl,
+          formatTimestamp,
+          createStatusBadge,
+          createRepoLink,
+          createFeedbackBox,
+          fetchSubmissions,
+          reviewSubmission,
+        } = window.TrackerCommon;
+
+        const container = document.getElementById('submissions-container');
+        const refreshBtn = document.getElementById('refresh-btn');
+        const reviewerAlert = document.getElementById('reviewer-alert');
+        const statCards = Array.from(document.querySelectorAll('.stat-card'));
+        const filterTabs = Array.from(document.querySelectorAll('.filter-tab'));
+
+        const statValues = {
+          All: document.getElementById('stat-all'),
+          Pending: document.getElementById('stat-pending'),
+          Approved: document.getElementById('stat-approved'),
+          'Changes Requested': document.getElementById('stat-changes'),
+        };
+
+        let allSubmissions = [];
+        let activeFilter = 'All';
+        const inFlightIds = new Set();
+        const draftFeedbackById = new Map();
+
+        function showAlert(type, message) {
+          reviewerAlert.className = `alert alert-${type}`;
+          reviewerAlert.textContent = message;
+        }
+
+        function hideAlert() {
+          reviewerAlert.className = 'alert hidden';
+          reviewerAlert.textContent = '';
+        }
+
+        function computeCounts() {
+          const counts = {
+            All: allSubmissions.length,
+            Pending: 0,
+            Approved: 0,
+            'Changes Requested': 0,
+          };
+
+          for (const item of allSubmissions) {
+            if (Object.prototype.hasOwnProperty.call(counts, item.status)) {
+              counts[item.status] += 1;
+            }
+          }
+          return counts;
+        }
+
+        function updateSummaryAndFilters() {
+          const counts = computeCounts();
+
+          for (const [status, el] of Object.entries(statValues)) {
+            el.textContent = String(counts[status]);
+          }
+
+          for (const card of statCards) {
+            const isActive = card.dataset.filter === activeFilter;
+            card.classList.toggle('active', isActive);
+            card.setAttribute('aria-pressed', String(isActive));
+          }
+
+          for (const tab of filterTabs) {
+            const filter = tab.dataset.filter;
+            const isActive = filter === activeFilter;
+            tab.classList.toggle('active', isActive);
+            tab.setAttribute('aria-selected', String(isActive));
+            const countEl = tab.querySelector(`[data-count-for="${filter}"]`);
+            if (countEl) {
+              countEl.textContent = String(counts[filter]);
+            }
+          }
+        }
+
+        function renderStateBox(title, description) {
+          container.textContent = '';
+          const box = createEl('div', { className: 'state-box' });
+          box.appendChild(createEl('p', { className: 'state-title', text: title }));
+          box.appendChild(createEl('p', { className: 'state-desc', text: description }));
+          container.appendChild(box);
+        }
+
+        function buildReviewerCard(item) {
+          const card = createEl('article', {
+            className: 'submission-card',
+            attrs: { 'data-submission-id': item.id },
+          });
+
+          // Top header: title, repo link, status badge
+          const top = createEl('div', { className: 'card-top' });
+          const titleBlock = createEl('div', { className: 'card-title-block' });
+          titleBlock.appendChild(createEl('h2', { className: 'card-title', text: item.title }));
+          titleBlock.appendChild(createRepoLink(item.repo_url));
+          top.appendChild(titleBlock);
+          top.appendChild(createStatusBadge(item.status));
+          card.appendChild(top);
+
+          // Project summary
+          card.appendChild(createEl('p', { className: 'card-summary', text: item.summary }));
+
+          // Timestamps
+          const meta = createEl('div', { className: 'card-meta' });
+          meta.appendChild(
+            createEl('span', {
+              className: 'meta-item',
+              text: `Submitted: ${formatTimestamp(item.created_at)}`,
+            })
+          );
+          if (item.reviewed_at) {
+            meta.appendChild(
+              createEl('span', {
+                className: 'meta-item',
+                text: `Last reviewed: ${formatTimestamp(item.reviewed_at)}`,
+              })
+            );
+          }
+          card.appendChild(meta);
+
+          // Existing reviewer feedback (if available)
+          if (item.feedback) {
+            card.appendChild(createFeedbackBox(item));
+          }
+
+          // Review action form section
+          const controls = createEl('div', { className: 'review-controls' });
+          const textareaId = `feedback-${item.id}`;
+          const errorId = `feedback-error-${item.id}`;
+
+          controls.appendChild(
+            createEl('label', {
+              text: 'Reviewer Feedback (required for Request Changes, optional for Approve)',
+              attrs: { for: textareaId },
+            })
+          );
+
+          const textarea = createEl('textarea', {
+            attrs: {
+              id: textareaId,
+              rows: '3',
+              placeholder: 'Share clear review notes or requested changes with the developer...',
+              'aria-describedby': errorId,
+            },
+          });
+          textarea.value = draftFeedbackById.has(item.id)
+            ? draftFeedbackById.get(item.id)
+            : item.feedback || '';
+
+          const errorMsg = createEl('p', {
+            className: 'field-error',
+            attrs: { id: errorId, role: 'alert' },
+          });
+
+          textarea.addEventListener('input', () => {
+            draftFeedbackById.set(item.id, textarea.value);
+            if (errorMsg.textContent) {
+              errorMsg.textContent = '';
+              textarea.classList.remove('input-invalid');
+              textarea.removeAttribute('aria-invalid');
+            }
+          });
+
+          controls.appendChild(textarea);
+          controls.appendChild(errorMsg);
+
+          const actionsRow = createEl('div', { className: 'review-actions' });
+          const buttonGroup = createEl('div', { className: 'review-button-group' });
+
+          const approveBtn = createEl('button', {
+            className: 'btn btn-approve',
+            text: 'Approve',
+            attrs: { type: 'button' },
+          });
+
+          const changesBtn = createEl('button', {
+            className: 'btn btn-changes',
+            text: 'Request Changes',
+            attrs: { type: 'button' },
+          });
+
+          const cardStatusMsg = createEl('span', {
+            className: 'card-feedback-msg',
+            attrs: { 'aria-live': 'polite' },
+          });
+
+          function setCardLoading(loading, activeButton) {
+            approveBtn.disabled = loading;
+            changesBtn.disabled = loading;
+            textarea.disabled = loading;
+
+            if (loading && activeButton) {
+              activeButton.textContent = '';
+              activeButton.appendChild(
+                createEl('span', { className: 'spinner', attrs: { 'aria-hidden': 'true' } })
+              );
+              activeButton.appendChild(document.createTextNode(' Saving...'));
+            } else {
+              approveBtn.textContent = 'Approve';
+              changesBtn.textContent = 'Request Changes';
+            }
+          }
+
+          async function handleReview(nextStatus, clickedButton) {
+            if (inFlightIds.has(item.id)) return;
+
+            errorMsg.textContent = '';
+            textarea.classList.remove('input-invalid');
+            textarea.removeAttribute('aria-invalid');
+            cardStatusMsg.textContent = '';
+            cardStatusMsg.className = 'card-feedback-msg';
+
+            const trimmedFeedback = textarea.value.trim();
+
+            if (nextStatus === 'Changes Requested' && trimmedFeedback.length === 0) {
+              errorMsg.textContent = 'Feedback is required when requesting changes.';
+              textarea.classList.add('input-invalid');
+              textarea.setAttribute('aria-invalid', 'true');
+              textarea.focus();
+              return;
+            }
+
+            inFlightIds.add(item.id);
+            setCardLoading(true, clickedButton);
+
+            try {
+              const result = await reviewSubmission(item.id, {
+                status: nextStatus,
+                feedback: trimmedFeedback.length > 0 ? trimmedFeedback : null,
+              });
+
+              if (!result.ok) {
+                const serverError =
+                  (result.data && result.data.errors && (result.data.errors.feedback || result.data.errors.status)) ||
+                  (result.data && result.data.error) ||
+                  'Failed to save review. Please try again.';
+                errorMsg.textContent = serverError;
+                textarea.classList.add('input-invalid');
+                textarea.setAttribute('aria-invalid', 'true');
+                setCardLoading(false);
+                return;
+              }
+
+              // Update local state immediately with the server's saved record
+              const updatedRecord = result.data;
+              draftFeedbackById.delete(item.id);
+              const idx = allSubmissions.findIndex((s) => s.id === updatedRecord.id);
+              if (idx !== -1) {
+                allSubmissions[idx] = updatedRecord;
+              } else {
+                allSubmissions.unshift(updatedRecord);
+              }
+
+              showAlert(
+                'success',
+                `Saved review for "${updatedRecord.title}" — Status updated to ${updatedRecord.status}.`
+              );
+              renderSubmissions();
+            } catch {
+              errorMsg.textContent = 'Network error while saving review. Please try again.';
+              setCardLoading(false);
+            } finally {
+              inFlightIds.delete(item.id);
+            }
+          }
+
+          approveBtn.addEventListener('click', () => handleReview('Approved', approveBtn));
+          changesBtn.addEventListener('click', () =>
+            handleReview('Changes Requested', changesBtn)
+          );
+
+          buttonGroup.appendChild(approveBtn);
+          buttonGroup.appendChild(changesBtn);
+          actionsRow.appendChild(buttonGroup);
+          actionsRow.appendChild(cardStatusMsg);
+          controls.appendChild(actionsRow);
+
+          card.appendChild(controls);
+          return card;
+        }
+
+        function renderSubmissions() {
+          updateSummaryAndFilters();
+
+          const filtered =
+            activeFilter === 'All'
+              ? allSubmissions
+              : allSubmissions.filter((item) => item.status === activeFilter);
+
+          if (allSubmissions.length === 0) {
+            renderStateBox(
+              'No submissions yet',
+              'Once developers submit deliverables from the Developer Dashboard, they will appear here for review.'
+            );
+            return;
+          }
+
+          if (filtered.length === 0) {
+            renderStateBox(
+              `No "${activeFilter}" submissions`,
+              'Try selecting a different status filter above to view other deliverables.'
+            );
+            return;
+          }
+
+          container.textContent = '';
+          const fragment = document.createDocumentFragment();
+          for (const item of filtered) {
+            fragment.appendChild(buildReviewerCard(item));
+          }
+          container.appendChild(fragment);
+        }
+
+        async function loadSubmissions() {
+          refreshBtn.disabled = true;
+          hideAlert();
+          try {
+            allSubmissions = await fetchSubmissions();
+            renderSubmissions();
+          } catch (err) {
+            renderStateBox(
+              'Unable to load submissions',
+              err.message || 'Please ensure the backend server is running and try again.'
+            );
+          } finally {
+            refreshBtn.disabled = false;
+          }
+        }
+
+        function setFilter(nextFilter) {
+          if (activeFilter === nextFilter) return;
+          activeFilter = nextFilter;
+          renderSubmissions();
+        }
+
+        for (const tab of filterTabs) {
+          tab.addEventListener('click', () => setFilter(tab.dataset.filter));
+        }
+
+        for (const card of statCards) {
+          card.addEventListener('click', () => setFilter(card.dataset.filter));
+        }
+
+        refreshBtn.addEventListener('click', loadSubmissions);
+
+        // Initial load
+        renderStateBox('Loading submissions...', 'Fetching deliverables for review.');
+        loadSubmissions();
+      })();
+    </script>
+  </body>
+</html>

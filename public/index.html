@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Developer Dashboard — Deliverable Review Tracker</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="/">
+          <span class="brand-icon" aria-hidden="true">DR</span>
+          <span class="brand-text">
+            <span class="brand-title">Deliverable Review Tracker</span>
+            <span class="brand-subtitle">Engineering Delivery Workspace</span>
+          </span>
+        </a>
+        <nav class="nav-links" aria-label="Dashboard navigation">
+          <a class="nav-link active" href="/" aria-current="page">Developer Dashboard</a>
+          <a class="nav-link" href="/reviewer.html">Reviewer Dashboard</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="page-container">
+      <div class="page-hero">
+        <div>
+          <h1 class="page-title">Developer Dashboard</h1>
+          <p class="page-description">
+            Submit completed project deliverables for review and track approval status and reviewer feedback in real time.
+          </p>
+        </div>
+      </div>
+
+      <!-- Deliverable Submission Form -->
+      <section class="panel" aria-labelledby="submit-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="submit-heading" class="panel-title">Submit a Deliverable</h2>
+            <p class="panel-subtitle">
+              All new submissions start with a <strong>Pending</strong> status until evaluated by a reviewer.
+            </p>
+          </div>
+        </div>
+
+        <div id="form-alert" class="alert hidden" role="status" aria-live="polite"></div>
+
+        <form id="submission-form" novalidate>
+          <div class="form-grid">
+            <div class="form-field">
+              <div class="label-row">
+                <label for="title">
+                  Project Title<span class="required-mark" aria-hidden="true">*</span>
+                </label>
+                <span id="title-counter" class="char-counter">0 / 100</span>
+              </div>
+              <input
+                type="text"
+                id="title"
+                name="title"
+                maxlength="100"
+                autocomplete="off"
+                placeholder="e.g., AI Research Assistant"
+                aria-describedby="title-error"
+                required
+              />
+              <p id="title-error" class="field-error" role="alert"></p>
+            </div>
+
+            <div class="form-field">
+              <div class="label-row">
+                <label for="repo_url">
+                  GitHub Repository URL<span class="required-mark" aria-hidden="true">*</span>
+                </label>
+              </div>
+              <input
+                type="url"
+                id="repo_url"
+                name="repo_url"
+                autocomplete="off"
+                placeholder="https://github.com/owner/repository"
+                aria-describedby="repo_url-hint repo_url-error"
+                required
+              />
+              <p id="repo_url-hint" class="field-hint">
+                HTTPS GitHub repository URL only (optional .git or trailing slash).
+              </p>
+              <p id="repo_url-error" class="field-error" role="alert"></p>
+            </div>
+
+            <div class="form-field full-width">
+              <div class="label-row">
+                <label for="summary">
+                  Project Summary<span class="required-mark" aria-hidden="true">*</span>
+                </label>
+                <span id="summary-counter" class="char-counter">0 / 500</span>
+              </div>
+              <textarea
+                id="summary"
+                name="summary"
+                rows="4"
+                maxlength="500"
+                placeholder="Summarize the scope of this deliverable, key technical decisions, and verification notes..."
+                aria-describedby="summary-error"
+                required
+              ></textarea>
+              <p id="summary-error" class="field-error" role="alert"></p>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button type="reset" id="reset-btn" class="btn btn-secondary">Clear Form</button>
+            <button type="submit" id="submit-btn" class="btn btn-primary">
+              Submit Deliverable
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Submission History -->
+      <section aria-labelledby="history-heading">
+        <div class="section-header">
+          <div class="section-title-group">
+            <h2 id="history-heading" class="section-title">Submission History</h2>
+            <span id="submission-count" class="count-pill">0</span>
+          </div>
+          <button type="button" id="refresh-btn" class="btn btn-secondary btn-sm">
+            Refresh List
+          </button>
+        </div>
+
+        <div id="submissions-container" class="submissions-list" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      Deliverable Review Tracker &middot; Persistent SQLite Storage &middot; REST API Backend
+    </footer>
+
+    <script src="/common.js"></script>
+    <script>
+      (function () {
+        'use strict';
+
+        const {
+          createEl,
+          validateSubmissionForm,
+          formatTimestamp,
+          createStatusBadge,
+          createRepoLink,
+          createFeedbackBox,
+          fetchSubmissions,
+          createSubmission,
+        } = window.TrackerCommon;
+
+        const form = document.getElementById('submission-form');
+        const formAlert = document.getElementById('form-alert');
+        const submitBtn = document.getElementById('submit-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const refreshBtn = document.getElementById('refresh-btn');
+        const submissionsContainer = document.getElementById('submissions-container');
+        const submissionCount = document.getElementById('submission-count');
+
+        const fields = {
+          title: {
+            input: document.getElementById('title'),
+            error: document.getElementById('title-error'),
+            counter: document.getElementById('title-counter'),
+            max: 100,
+          },
+          repo_url: {
+            input: document.getElementById('repo_url'),
+            error: document.getElementById('repo_url-error'),
+          },
+          summary: {
+            input: document.getElementById('summary'),
+            error: document.getElementById('summary-error'),
+            counter: document.getElementById('summary-counter'),
+            max: 500,
+          },
+        };
+
+        let isSubmitting = false;
+
+        function updateCounters() {
+          fields.title.counter.textContent = `${fields.title.input.value.trim().length} / ${fields.title.max}`;
+          fields.summary.counter.textContent = `${fields.summary.input.value.trim().length} / ${fields.summary.max}`;
+        }
+
+        function showAlert(type, message) {
+          formAlert.className = `alert alert-${type}`;
+          formAlert.textContent = message;
+        }
+
+        function hideAlert() {
+          formAlert.className = 'alert hidden';
+          formAlert.textContent = '';
+        }
+
+        function setFieldErrors(errors = {}) {
+          for (const [name, field] of Object.entries(fields)) {
+            const msg = errors[name] || '';
+            field.error.textContent = msg;
+            if (msg) {
+              field.input.classList.add('input-invalid');
+              field.input.setAttribute('aria-invalid', 'true');
+            } else {
+              field.input.classList.remove('input-invalid');
+              field.input.removeAttribute('aria-invalid');
+            }
+          }
+        }
+
+        function setSubmitLoading(loading) {
+          isSubmitting = loading;
+          submitBtn.disabled = loading;
+          resetBtn.disabled = loading;
+          submitBtn.textContent = '';
+
+          if (loading) {
+            submitBtn.appendChild(createEl('span', { className: 'spinner', attrs: { 'aria-hidden': 'true' } }));
+            submitBtn.appendChild(document.createTextNode(' Submitting...'));
+          } else {
+            submitBtn.textContent = 'Submit Deliverable';
+          }
+        }
+
+        function renderStateBox(title, description) {
+          submissionsContainer.textContent = '';
+          const box = createEl('div', { className: 'state-box' });
+          box.appendChild(createEl('p', { className: 'state-title', text: title }));
+          box.appendChild(createEl('p', { className: 'state-desc', text: description }));
+          submissionsContainer.appendChild(box);
+        }
+
+        function buildSubmissionCard(item) {
+          const card = createEl('article', { className: 'submission-card' });
+
+          const top = createEl('div', { className: 'card-top' });
+          const titleBlock = createEl('div', { className: 'card-title-block' });
+          titleBlock.appendChild(createEl('h3', { className: 'card-title', text: item.title }));
+          titleBlock.appendChild(createRepoLink(item.repo_url));
+          top.appendChild(titleBlock);
+          top.appendChild(createStatusBadge(item.status));
+          card.appendChild(top);
+
+          card.appendChild(createEl('p', { className: 'card-summary', text: item.summary }));
+
+          const meta = createEl('div', { className: 'card-meta' });
+          meta.appendChild(
+            createEl('span', {
+              className: 'meta-item',
+              text: `Submitted: ${formatTimestamp(item.created_at)}`,
+            })
+          );
+          if (item.reviewed_at) {
+            meta.appendChild(
+              createEl('span', {
+                className: 'meta-item',
+                text: `Reviewed: ${formatTimestamp(item.reviewed_at)}`,
+              })
+            );
+          }
+          card.appendChild(meta);
+
+          if (item.feedback) {
+            card.appendChild(createFeedbackBox(item));
+          }
+
+          return card;
+        }
+
+        async function loadSubmissions() {
+          refreshBtn.disabled = true;
+          try {
+            const list = await fetchSubmissions();
+            submissionCount.textContent = String(list.length);
+
+            if (list.length === 0) {
+              renderStateBox(
+                'No deliverables submitted yet',
+                'Use the form above to submit your first project deliverable for review.'
+              );
+              return;
+            }
+
+            submissionsContainer.textContent = '';
+            const fragment = document.createDocumentFragment();
+            for (const item of list) {
+              fragment.appendChild(buildSubmissionCard(item));
+            }
+            submissionsContainer.appendChild(fragment);
+          } catch (err) {
+            renderStateBox(
+              'Unable to load submissions',
+              err.message || 'Please check that the server is running and try again.'
+            );
+          } finally {
+            refreshBtn.disabled = false;
+          }
+        }
+
+        // Clear individual field errors as the user types
+        for (const [name, field] of Object.entries(fields)) {
+          field.input.addEventListener('input', () => {
+            if (field.error.textContent) {
+              field.error.textContent = '';
+              field.input.classList.remove('input-invalid');
+              field.input.removeAttribute('aria-invalid');
+            }
+            if (name === 'title' || name === 'summary') {
+              updateCounters();
+            }
+          });
+        }
+
+        form.addEventListener('reset', () => {
+          setFieldErrors({});
+          hideAlert();
+          setTimeout(updateCounters, 0);
+        });
+
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          if (isSubmitting) return;
+
+          hideAlert();
+
+          const payload = {
+            title: fields.title.input.value,
+            repo_url: fields.repo_url.input.value,
+            summary: fields.summary.input.value,
+          };
+
+          const clientCheck = validateSubmissionForm(payload);
+          if (!clientCheck.valid) {
+            setFieldErrors(clientCheck.errors);
+            const firstInvalid = Object.keys(clientCheck.errors)[0];
+            if (firstInvalid && fields[firstInvalid]) {
+              fields[firstInvalid].input.focus();
+            }
+            return;
+          }
+
+          setFieldErrors({});
+          setSubmitLoading(true);
+
+          try {
+            const result = await createSubmission(payload);
+            if (!result.ok) {
+              if (result.data && result.data.errors) {
+                setFieldErrors(result.data.errors);
+                showAlert('error', 'Please fix the highlighted validation errors and try again.');
+              } else {
+                showAlert(
+                  'error',
+                  (result.data && result.data.error) || 'Submission failed. Please try again.'
+                );
+              }
+              return;
+            }
+
+            form.reset();
+            setFieldErrors({});
+            updateCounters();
+            showAlert(
+              'success',
+              `Deliverable "${result.data.title}" submitted successfully with status Pending.`
+            );
+            await loadSubmissions();
+          } catch {
+            showAlert('error', 'Network error while submitting deliverable. Please try again.');
+          } finally {
+            setSubmitLoading(false);
+          }
+        });
+
+        refreshBtn.addEventListener('click', loadSubmissions);
+
+        // Initial render
+        updateCounters();
+        renderStateBox('Loading submissions...', 'Fetching the latest deliverables from the server.');
+        loadSubmissions();
+      })();
+    </script>
+  </body>
+</html>
