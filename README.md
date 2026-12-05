@@ -1,35 +1,36 @@
 # Deliverable Review Tracker
 
-A full-stack web application built for remote software engineering teams to submit, review, and track project deliverables with persistent SQLite storage.
+A clean, full-stack web application that helps remote software teams submit, review, and track project deliverables in one place—backed by a Node.js + Express REST API, a persistent SQLite database, and an optional local Web3 audit trail.
 
 ---
 
-## Project Overview
+## Overview
 
-**Deliverable Review Tracker** provides two purpose-built web interfaces backed by a single Node.js + Express REST API and SQLite database:
+**Deliverable Review Tracker** gives engineering teams two focused dashboards connected to the same backend:
 
-- **Developer Dashboard (`/`)**: Developers submit project deliverables (title, HTTPS GitHub repository URL, and summary), receive immediate inline validation feedback, and track live review statuses and reviewer comments.
-- **Reviewer Dashboard (`/reviewer.html`)**: Reviewers view status summary counters, filter submissions in real time (`All`, `Pending`, `Approved`, `Changes Requested`), approve deliverables, or request changes with mandatory feedback.
+- **Developer Dashboard (`/`):** Developers submit a project title, a valid GitHub repository link, and a short summary. Every new submission starts as **Pending**, and developers can track status updates and reviewer feedback right below the form.
+- **Reviewer Dashboard (`/reviewer.html`):** Reviewers see live status counts, filter submissions by status (`All`, `Pending`, `Approved`, `Changes Requested`), approve completed work, or request changes with required feedback.
 
 ---
 
 ## Problem Statement
 
-Remote software teams often track project deliverables across scattered chat threads, spreadsheets, and email chains. Without a structured review workflow, submissions lack validation, review feedback gets lost, and developers have no clear visibility into what is approved versus what requires revisions.
+In remote teams, project handoffs often get buried in chat messages, emails, and spreadsheets. Links go unchecked, feedback is hard to find, and developers are left wondering whether their work was approved.
 
-**Deliverable Review Tracker** solves this with a lightweight, zero-bloat workflow featuring strict server-side validation, persistent SQLite storage, clear status tracking, and instant review visibility.
+This app replaces that messy process with a simple, reliable workflow: every submission is validated on the server, saved permanently in SQLite, and updated immediately when a reviewer makes a decision.
 
 ---
 
 ## Key Features
 
-- **Developer Deliverable Submission**: Clean form with character counters, inline client + server validation, loading state, duplicate-submit protection, and auto-refreshing submission history.
-- **Strict GitHub Repository URL Validation**: Uses Node's built-in `URL` constructor to enforce HTTPS `github.com/<owner>/<repo>` links (supporting optional `.git` and trailing `/`), rejecting spoofed domains, credentials, custom ports, query strings, hashes, and extra path segments.
-- **Reviewer Workflow & Filtering**: Live status summary cards, instant client-side filtering across all four states, one-click approval (optional feedback), and mandatory non-whitespace feedback when requesting changes.
-- **Persistent SQLite Storage**: Automatic schema initialization with `CHECK` constraints and 100% parameterized prepared statements via `better-sqlite3`.
-- **Security Hardening**: DOM creation with `textContent` (no unsafe `innerHTML`), `target="_blank" rel="noopener noreferrer"` on external links, malformed JSON `400` handling, protective HTTP headers, and sanitized `500` error responses without stack trace leakage.
-- **Automated Integration Tests**: 24 automated API & Web3 fallback tests powered by Node's built-in `node:test` runner and isolated in-memory SQLite databases (`:memory:`).
-- **Optional Web3 Audit Trail**: Generates a SHA-256 `bytes32` hash of approved deliverables, records it on a local Hardhat blockchain via `DeliverableRegistry.record(bytes32)`, stores the transaction ID in `tx_hash`, and degrades gracefully (`tx_hash = NULL`) when the blockchain node is offline.
+- **Simple Deliverable Submission:** Clean form with live character counters, helpful inline error messages, duplicate-click protection, and automatic list refresh.
+- **Strict GitHub URL Validation:** Accepts only valid HTTPS `github.com/<owner>/<repo>` links (with optional `.git` or trailing `/`) and blocks invalid hosts, query strings, hashes, custom ports, and malformed links.
+- **Fast Reviewer Workflow:** Live summary cards and instant status filter tabs that work without unnecessary page reloads.
+- **Actionable Feedback Enforcement:** Approving a project allows optional feedback, while requesting changes requires clear, non-empty written feedback.
+- **Persistent SQLite Storage:** Data is saved in `data.sqlite` using parameterized queries so submissions and reviews survive server restarts.
+- **Built-In Security:** Uses safe DOM rendering (`textContent`, never `innerHTML`), `rel="noopener noreferrer"` on external links, safe JSON error handling, and hides internal server errors from users.
+- **Automated Testing:** Includes 24 automated tests using Node's built-in test runner (`node:test`) and an isolated in-memory SQLite database.
+- **Optional Web3 Audit Trail:** When a local Hardhat blockchain is running, approved submissions are hashed with SHA-256 and recorded on-chain, displaying the transaction ID on approved cards. If the blockchain is offline, approvals still work normally.
 
 ---
 
@@ -37,51 +38,46 @@ Remote software teams often track project deliverables across scattered chat thr
 
 | Layer | Technology |
 | --- | --- |
-| Backend Runtime | Node.js 18+ |
-| Web Framework | Express.js |
+| Backend | Node.js (18+), Express.js |
 | Database | SQLite (`better-sqlite3`) |
 | Frontend | HTML5, CSS3, Vanilla JavaScript (ES6+), Fetch API |
-| Testing | `node:test`, `node:assert/strict`, In-Memory SQLite |
+| Testing | Node.js built-in test runner (`node:test`), `node:assert`, in-memory SQLite |
 | Optional Web3 | Solidity (`0.8.24`), Hardhat (local blockchain), Ethers.js v6 |
 | Version Control | Git & GitHub |
 
 ---
 
-## Application Architecture
+## How It Works (Architecture)
 
 ```text
-+-----------------------+        REST JSON (Fetch API)        +-------------------+       Prepared SQL        +-------------+
-| Developer Dashboard   |  --->  POST /api/submissions  --->  |                   |                           |             |
-| (public/index.html)   |  <---  GET  /api/submissions  <---  |  Express Server   |  <--------------------->  |   SQLite    |
-+-----------------------+                                     |    (server.js)    |      better-sqlite3       | data.sqlite |
-                                                              |   + validate.js   |         (db.js)           |             |
-+-----------------------+        REST JSON (Fetch API)        |                   |                           |             |
-| Reviewer Dashboard    |  --->  PATCH /api/submissions/ ---> |                   |                           |             |
-| (public/reviewer.html)|  <---        :id/review       <---  +-------------------+                           +-------------+
-+-----------------------+
+Developer Dashboard (/)         ──┐
+                                  ├──▶  Express REST API (server.js + validate.js)
+Reviewer Dashboard (/reviewer)  ──┘            │
+                                               ├──▶ SQLite Database (db.js → data.sqlite)
+                                               └──▶ Optional Hardhat Chain (blockchain.js)
 ```
 
-### File Responsibilities
+### File Breakdown
 
-- `server.js` — Exports `createApp(database)` for clean testability; mounts static assets, REST routes, malformed JSON `400` handler, security headers, and centralized `500` error handler.
-- `db.js` — Initializes SQLite (`data.sqlite` or `:memory:`), enforces the `submissions` schema and `CHECK` constraint, and provides parameterized prepared-statement helpers.
-- `validate.js` — Server-side validation for submission fields, strict HTTPS GitHub repository URLs, numeric route IDs, and review payloads.
-- `seed.js` — Idempotent script that inserts three realistic demo submissions (`Approved`, `Changes Requested`, `Pending`) only when the table is empty.
-- `blockchain.js` — Computes deterministic SHA-256 `bytes32` digests of approved submissions and records them via Ethers.js with graceful `null` fallback if the blockchain is unreachable.
-- `contracts/DeliverableRegistry.sol` — Solidity smart contract exposing `record(bytes32 hash)` and emitting `DeliverableRecorded`.
-- `scripts/deploy.js` & `hardhat.config.js` — Local Hardhat deployment script saving contract metadata to `web3-deployment.json` (gitignored).
-- `public/index.html` — Developer Dashboard interface and client script.
-- `public/reviewer.html` — Reviewer Dashboard interface, summary counters, client-side filtering, and review actions.
-- `public/common.js` — Shared Fetch API wrappers, safe DOM helpers (`textContent`), date formatter, and client-side validation helpers.
-- `public/style.css` — Responsive SaaS-style layout, typography, cards, and status badge styles.
-- `test/api.test.js` — Automated integration test suite using `node:test` and isolated in-memory SQLite.
+- `server.js` — Sets up the Express app, serves static pages from `public/`, defines the three REST endpoints, and handles JSON and server errors cleanly.
+- `db.js` — Creates and manages the SQLite `submissions` table using safe prepared statements (supports both `data.sqlite` and `:memory:` for tests).
+- `validate.js` — Validates project titles, summaries, GitHub URLs, submission IDs, and review decisions on the server.
+- `seed.js` — Adds 3 sample submissions (`Approved`, `Changes Requested`, `Pending`) only when the database is empty.
+- `blockchain.js` — Hashes approved submissions with SHA-256 and records them on a local Hardhat node, falling back cleanly to `null` if the node is offline.
+- `contracts/DeliverableRegistry.sol` — Smart contract with `record(bytes32 hash)` that logs a `DeliverableRecorded` event on-chain.
+- `scripts/deploy.js` & `hardhat.config.js` — Compiles and deploys the contract to the local Hardhat network.
+- `public/index.html` — Developer Dashboard UI.
+- `public/reviewer.html` — Reviewer Dashboard UI.
+- `public/common.js` — Shared Fetch API calls, date formatting, client validation, and safe DOM helpers.
+- `public/style.css` — Responsive desktop and mobile styling.
+- `test/api.test.js` — 24 automated API and Web3 fallback tests.
 
 ---
 
-## Project Folder Structure
+## Project Structure
 
 ```text
-deliverable-review-tracker/
+Deliverable-review-tracker/
 ├── server.js
 ├── db.js
 ├── validate.js
@@ -101,6 +97,8 @@ deliverable-review-tracker/
 │   └── common.js
 ├── test/
 │   └── api.test.js
+├── docs/
+│   └── screenshots/
 ├── README.md
 └── TEST_LOG.md
 ```
@@ -111,46 +109,33 @@ deliverable-review-tracker/
 
 Table: `submissions` (stored in `data.sqlite`)
 
-| Column | Type & Constraints | Description |
+| Column | Type | Purpose |
 | --- | --- | --- |
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Unique submission identifier |
-| `title` | `TEXT NOT NULL` | Trimmed project title (3–100 chars) |
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Unique ID for each submission |
+| `title` | `TEXT NOT NULL` | Project title (3–100 characters) |
 | `repo_url` | `TEXT NOT NULL` | Valid HTTPS GitHub repository URL |
-| `summary` | `TEXT NOT NULL` | Trimmed project summary (10–500 chars) |
-| `status` | `TEXT NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending', 'Approved', 'Changes Requested'))` | Current review state |
-| `feedback` | `TEXT NULL` | Optional for Approved; mandatory for Changes Requested |
-| `created_at` | `TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP` | UTC creation timestamp |
-| `reviewed_at` | `TEXT NULL` | UTC timestamp of latest review |
-| `tx_hash` | `TEXT NULL` | Optional local Ethereum transaction ID for approved submissions (`NULL` if chain unavailable) |
+| `summary` | `TEXT NOT NULL` | Project summary (10–500 characters) |
+| `status` | `TEXT NOT NULL DEFAULT 'Pending'` | Allowed values: `Pending`, `Approved`, `Changes Requested` |
+| `feedback` | `TEXT NULL` | Reviewer comments (required for `Changes Requested`, optional for `Approved`) |
+| `created_at` | `TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP` | Date and time when submitted (UTC) |
+| `reviewed_at` | `TEXT NULL` | Date and time of the latest review (UTC) |
+| `tx_hash` | `TEXT NULL` | Optional blockchain transaction ID for approved projects |
 
 ---
 
-## API Documentation
+## REST API Reference
 
-### 1. Create Submission
+### 1. Create a Submission
 
-- **Endpoint:** `POST /api/submissions`
-- **Request Body:**
+- **Request:** `POST /api/submissions`
   ```json
   {
     "title": "AI Research Assistant",
     "repo_url": "https://github.com/user/repository",
-    "summary": "An AI-powered research paper assistant."
+    "summary": "An AI-powered assistant that summarizes engineering papers."
   }
   ```
-- **Success Response (`201 Created`):**
-  ```json
-  {
-    "id": 1,
-    "title": "AI Research Assistant",
-    "repo_url": "https://github.com/user/repository",
-    "summary": "An AI-powered research paper assistant.",
-    "status": "Pending",
-    "feedback": null,
-    "created_at": "2026-12-05 06:35:36",
-    "reviewed_at": null
-  }
-  ```
+- **Success (`201 Created`):** Returns the saved submission with `status: "Pending"` and `feedback: null`.
 - **Validation Error (`400 Bad Request`):**
   ```json
   {
@@ -162,41 +147,39 @@ Table: `submissions` (stored in `data.sqlite`)
   }
   ```
 
-### 2. List Submissions
+### 2. List All Submissions
 
-- **Endpoint:** `GET /api/submissions`
-- **Success Response (`200 OK`):** JSON array of all submissions ordered newest first (`ORDER BY created_at DESC, id DESC`).
+- **Request:** `GET /api/submissions`
+- **Success (`200 OK`):** Returns a JSON array of all submissions ordered newest first.
 
-### 3. Review Submission
+### 3. Review a Submission
 
-- **Endpoint:** `PATCH /api/submissions/:id/review`
-- **Request Body:**
+- **Request:** `PATCH /api/submissions/:id/review`
   ```json
   {
     "status": "Changes Requested",
-    "feedback": "Please improve the project documentation."
+    "feedback": "Please add setup instructions and test coverage details to the README."
   }
   ```
-- **Success Response (`200 OK`):** Returns the updated submission object with updated `status`, `feedback`, and `reviewed_at`.
-- **Error Responses:**
-  - `400 Bad Request` — Invalid submission ID, invalid status, or missing/whitespace feedback when status is `Changes Requested`.
-  - `404 Not Found` — Submission ID does not exist.
+- **Success (`200 OK`):** Returns the updated submission with the new `status`, `feedback`, `reviewed_at`, and optional `tx_hash`.
+- **Errors:**
+  - `400 Bad Request` — Invalid ID, invalid status, or missing feedback for `Changes Requested`.
+  - `404 Not Found` — No submission exists with the given ID.
 
-### Error Handling
+### General Error Responses
 
-- Malformed JSON payloads return `400 Bad Request` with `{ "error": "Malformed JSON request body." }`.
-- Unexpected server errors return `500 Internal Server Error` with `{ "error": "Internal server error." }` (no stack traces exposed).
+- Malformed JSON returns `400 Bad Request` (`{ "error": "Malformed JSON request body." }`).
+- Unexpected server errors return `500 Internal Server Error` (`{ "error": "Internal server error." }`) without exposing stack traces.
 
 ---
 
-## Installation & Local Setup
+## Getting Started
 
 ### Prerequisites
 
-- **Node.js 18+** (tested with Node.js v24.13.1)
-- **npm**
+- **Node.js 18+** and **npm**
 
-### Setup Commands
+### Install, Seed, and Run
 
 ```bash
 npm install
@@ -204,91 +187,58 @@ npm run seed
 npm start
 ```
 
-> **Windows PowerShell Note:** If PowerShell execution policy restricts `npm.ps1`, run `npm.cmd install`, `npm.cmd run seed`, `npm.cmd start`, and `npm.cmd test`.
+> **Windows PowerShell tip:** If PowerShell blocks `npm`, use `npm.cmd install`, `npm.cmd run seed`, `npm.cmd start`, and `npm.cmd test`.
 
----
-
-## Running the Application
-
-- **Production / Standard Start:**
-  ```bash
-  npm start
-  ```
-- **Development Mode (auto-restart on file changes):**
-  ```bash
-  npm run dev
-  ```
-
-### Application URLs
+### Open the App
 
 - **Developer Dashboard:** http://localhost:3000/
 - **Reviewer Dashboard:** http://localhost:3000/reviewer.html
 
----
+### Other Useful Commands
 
-## Seeding Demo Data
-
-Populate `data.sqlite` with three sample records (one `Approved`, one `Changes Requested`, and one `Pending`):
-
-```bash
-npm run seed
-```
-
-Running `npm run seed` again will detect existing rows and skip insertion to prevent duplicates.
+- **Auto-reload during development:** `npm run dev`
+- **Add demo data (safe to run multiple times—won't create duplicates):** `npm run seed`
+- **Run all 24 automated tests:** `npm test`
 
 ---
 
-## Running Automated Tests
+## How to Test Manually
 
-Execute the full `node:test` API & Web3 fallback test suite (runs against isolated `:memory:` SQLite and never modifies `data.sqlite`):
+1. Start the server (`npm start`) and open the **Developer Dashboard** (`http://localhost:3000/`).
+2. Submit a new project with a valid GitHub URL and confirm it appears at the top with a **Pending** badge.
+3. Try submitting an invalid URL (such as `https://gitlab.com/user/repo`) and confirm the error message appears under the URL field.
+4. Open the **Reviewer Dashboard** (`http://localhost:3000/reviewer.html`).
+5. On a Pending project, click **Request Changes** with an empty feedback box and confirm the validation error appears.
+6. Type reviewer feedback and click **Request Changes**—verify the badge changes to **Changes Requested** immediately and the feedback is displayed.
+7. Approve another project and test all four filter tabs (`All`, `Pending`, `Approved`, `Changes Requested`).
+8. Stop the server (`Ctrl + C`), run `npm start` again, refresh both dashboards, and verify that all submissions, statuses, and feedback are still saved.
 
-```bash
-npm test
-```
+See [TEST_LOG.md](./TEST_LOG.md) for actual recorded test results.
 
 ---
 
 ## Optional Web3 Extension (Local Hardhat Blockchain)
 
-When a submission is approved, the backend hashes the approved deliverable details with SHA-256 (`bytes32`) and calls `DeliverableRegistry.record(bytes32 hash)` on a local Hardhat node. The resulting transaction hash is stored in `submissions.tx_hash` and displayed on Approved cards in both dashboards.
+When a project is approved, the backend can record a SHA-256 hash of the approved record on a local Ethereum node using Hardhat and Ethers.js, and show the transaction hash (`tx_hash`) on Approved cards.
 
-If the Hardhat node is not running or not deployed, approvals still succeed (`HTTP 200`) and store `tx_hash` as `NULL`.
+If the blockchain node is turned off, approvals still work normally and save `tx_hash` as `NULL`.
 
-### Running with Local Hardhat
+### Steps to Try It Locally
 
-1. Start the local Hardhat blockchain in Terminal 1:
+1. Start the local Hardhat blockchain in **Terminal 1**:
    ```bash
    npm run chain:node
    ```
-2. Compile and deploy `DeliverableRegistry.sol` in Terminal 2 (writes local address to gitignored `web3-deployment.json`):
+2. Compile and deploy the contract in **Terminal 2**:
    ```bash
    npm run chain:compile
    npm run chain:deploy
    ```
-3. Start the web application:
+3. Start the web app:
    ```bash
    npm start
    ```
-4. Approve any submission in the **Reviewer Dashboard** (`http://localhost:3000/reviewer.html`) — the **On-Chain Verification (Tx Hash)** card box appears immediately on both dashboards.
-5. Stop the Hardhat node and approve another submission to confirm approvals still succeed cleanly with `tx_hash: null`.
-
----
-
-## Manual Testing Instructions
-
-Follow these steps to verify both review outcomes and SQLite persistence end to end:
-
-1. Start the server with `npm start` and open **Developer Dashboard** at http://localhost:3000/.
-2. Submit a valid project (e.g., Title: `Distributed Rate Limiter`, GitHub URL: `https://github.com/acme-engineering/distributed-rate-limiter`, Summary: `Sliding-window HTTP rate limiter service with benchmarks.`).
-3. Confirm the success banner appears, the form clears, and the new card appears at the top of **Submission History** with status **Pending**.
-4. Open **Reviewer Dashboard** at http://localhost:3000/reviewer.html.
-5. On the new Pending card, leave the feedback textarea empty and click **Request Changes** — verify the inline validation error appears and no invalid request is sent.
-6. Enter constructive feedback (e.g., `Please document rate limit headers and add burst-load tests.`) and click **Request Changes** — verify the status badge changes to **Changes Requested** immediately and summary counters update.
-7. Select another Pending submission and click **Approve** — verify its badge updates to **Approved** immediately and filter tabs (`All`, `Pending`, `Approved`, `Changes Requested`) filter the cards cleanly.
-8. Stop the server (`Ctrl + C`) and start it again with `npm start`.
-9. Reload both http://localhost:3000/ and http://localhost:3000/reviewer.html and confirm every submission, status, and feedback message persisted in `data.sqlite`.
-
-For actual execution outputs, see [TEST_LOG.md](./TEST_LOG.md).
+4. Approve a submission in the **Reviewer Dashboard** (`http://localhost:3000/reviewer.html`) to see the **On-Chain Verification (Tx Hash)** box appear on both dashboards.
 
 ---
 
@@ -300,7 +250,7 @@ For actual execution outputs, see [TEST_LOG.md](./TEST_LOG.md).
 ### Reviewer Dashboard (Desktop)
 ![Reviewer Dashboard](./docs/screenshots/reviewer-dashboard.png)
 
-### Mobile Responsive View (390px)
+### Mobile Responsive View
 ![Mobile Responsive View](./docs/screenshots/mobile-view.png)
 
 ### On-Chain Approval Transaction Hash (Web3 Extension)
